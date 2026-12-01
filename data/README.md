@@ -70,6 +70,13 @@
 | flba12_timestamp.parquet | Three `FIXED_LEN_BYTE_ARRAY(12)` columns annotated with `TIMESTAMP`. See [flba12_timestamp.md](flba12_timestamp.md) for details. |
 | empty_data_pages_v1.parquet | A required INT64 column with DataPageV1, whose column chunk starts with a data page without values (`num_values = 0`) and has another one in the middle. Readers must skip these pages and read three rows. See [empty_data_pages.md](empty_data_pages.md) for details. |
 | empty_data_pages_v2.parquet | Same as `empty_data_pages_v1.parquet`, but with DataPageV2. See [empty_data_pages.md](empty_data_pages.md) for details. |
+| no_row_groups.parquet | Zero rows and no row groups, with a nonempty nested schema containing two leaves. See [footer edge cases](footer_edge_cases.md). |
+| no_row_groups_empty_lists.parquet | Same empty file, with empty Thrift Compact `list<STOP>` headers for `row_groups` and `key_value_metadata`. See [footer edge cases](footer_edge_cases.md). |
+| duplicate_column_names.parquet | Two sibling INT32 columns both named a, with different values and identical chunk paths. See [footer edge cases](footer_edge_cases.md). |
+| legacy_map_key_value.parquet | A MAP containing a MAP_KEY_VALUE entry group, using only legacy converted types; includes a null value, an empty map and a null map. See [footer edge cases](footer_edge_cases.md). |
+| nan_excluding_stats.parquet | Legacy TYPE_ORDER FLOAT/DOUBLE columns containing NaNs excluded from finite chunk and column-index min/max, without NaN counts. See [footer edge cases](footer_edge_cases.md). |
+| dictionary_fallback_no_encoding_stats.parquet | A dictionary-encoded page followed by PLAIN pages, with encoding_stats absent; target occurs only after fallback. See [footer edge cases](footer_edge_cases.md). |
+| dictionary_fallback_empty_encoding_stats.parquet | Same dictionary fallback case, with an explicitly empty encoding_stats list. See [footer edge cases](footer_edge_cases.md). |
 
 TODO: Document what each file is in the table above.
 
