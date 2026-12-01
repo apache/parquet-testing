@@ -40,6 +40,21 @@ These are files used for reproducing various bugs that have been reported.
   where a required column contains null values (an incorrect version of data/fixed_length_byte_array.parquet).
 
 
+## Footer compatibility cases
+
+The following synthetic files have intact pages and deliberately out-of-spec
+footer metadata. Readers may reject them or apply their own compatibility
+policy. See [footer edge cases](../data/footer_edge_cases.md#files-in-bad_data)
+for the original values, exact mutations, and generation instructions.
+
+* `column_chunks_reordered.parquet`: chunk order differs from schema leaf order.
+* `column_chunk_empty_path.parquet`: an empty column chunk path.
+* `column_chunk_missing_metadata.parquet`: a column chunk with no metadata.
+* `column_chunk_unmatched_path.parquet`: a chunk path absent from the schema.
+* `column_chunk_duplicate_path.parquet`: two chunks claim the same schema path.
+* `leaf_num_children_zero.parquet`: a typed primitive leaf also has num_children = 0.
+* `incomplete_page_index.parquet`: a column index offset without a length.
+
 ## Directory `variants`
 
 This subdirectory contains files with malformed variant structures.
