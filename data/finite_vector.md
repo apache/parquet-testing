@@ -25,7 +25,7 @@ Both are uncompressed and contain one row group. Every vector also carries `Conv
 
 | File | Contents |
 |------|----------|
-| `finite_vector_v1.parquet` | V1 data pages, PLAIN and dictionary values, vectors split across pages. |
+| `finite_vector_v1.parquet` | V1 data pages, PLAIN and dictionary values; `vector_float` splits rows across pages (3, 4, and 23 values per page). |
 | `finite_vector_v2.parquet` | V2 pages, PLAIN, dictionary, DELTA_BINARY_PACKED, DELTA_BYTE_ARRAY and RLE values. |
 
 ## Schema and data
