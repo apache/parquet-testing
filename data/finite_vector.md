@@ -20,7 +20,7 @@
 # FINITE_VECTOR files
 
 These two files contain the same schema and six rows using the
-[FINITE_VECTOR logical type](https://github.com/apache/parquet-format/pull/624).
+[FINITE_VECTOR logical type](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#finite-vectors).
 Both are uncompressed and contain one row group. Every vector also carries `ConvertedType.LIST`.
 
 | File | Contents |
