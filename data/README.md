@@ -73,7 +73,7 @@
 | file_reference.parquet | One `FILE`-annotated group holding every form of reference the specification defines, one per row: inline bytes, a whole external object, a prefix, an offset range, inline bytes with a locator, a relative URI, each checksum algorithm, a null group, and a checksum with an unknown algorithm. See [file_reference.md](file_reference.md) for details. |
 | file_reference_shapes.parquet | `FILE`-annotated groups defining a subset of the children, children out of the specification's order, a `REQUIRED` group, and `FILE` groups as list elements and map values. See [file_reference_shapes.md](file_reference_shapes.md) for details. |
 | finite_vector_v1.parquet | FINITE_VECTOR columns with V1 data pages using PLAIN and dictionary encodings, including vectors split across data pages. See [finite_vector.md](finite_vector.md). |
-| finite_vector_v2.parquet | Same columns and rows as `finite_vector_v1.parquet`, with V2 data pages and mixed PLAIN/dictionary/DELTA_BINARY_PACKED encodings. See [finite_vector.md](finite_vector.md). |
+| finite_vector_v2.parquet | Same columns and rows as `finite_vector_v1.parquet`, with V2 data pages and mixed PLAIN/dictionary/DELTA_BINARY_PACKED/DELTA_BYTE_ARRAY/RLE encodings. See [finite_vector.md](finite_vector.md). |
 
 TODO: Document what each file is in the table above.
 
