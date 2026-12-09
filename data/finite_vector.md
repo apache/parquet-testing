@@ -31,7 +31,8 @@ Both are uncompressed and contain one row group. Every vector also carries `Conv
 ## Schema and data
 
 The root message is `m`. Fields appear in the order below; all groups and elements are required
-except `vector_nullable`. Each vector has the canonical three-level structure:
+except `vector_nested`, `vector_nullable` and the vector elements of `vector_list`.
+Each vector has the canonical three-level structure:
 
 ```text
 required group <name> (FINITE_VECTOR(<length>)) {
@@ -44,6 +45,7 @@ For row `i = 0..5`:
 | Column | Length | Element type | Value |
 |--------|--------|--------------|-------|
 | `vector_float` | 5 | FLOAT | `[i + 0.5, -0.0, 2^-149, -0.25, 100.0]` |
+| `vector_double` | 3 | DOUBLE | `[i + 0.25, -0.0, 2^-1074]` |
 | `vector_flba` | 2 | FIXED_LEN_BYTE_ARRAY(2), FLOAT16 | `[-0.0, 2^-24]` |
 | `vector_i64` | 2 | INT64 | `[9, 10]` |
 | `vector_i32` | 1 | INT32 | `[i]` |
@@ -53,10 +55,23 @@ For row `i = 0..5`:
 | `vector_flba_decimal` | 1 | FIXED_LEN_BYTE_ARRAY(4), DECIMAL(9,2) | `[317.44]` |
 | `vector_decimal64` | 1 | INT64, DECIMAL(18,2) | `[1234567890123456.78]` |
 | `vector_boolean` | 2 | BOOLEAN | `[true, false]` |
-| `vector_nested.vec` | 2 | INT32 | `[7, 8]` |
+| `vector_nested.vec` | 2 | INT32 | Parent struct null for `i = 1, 4`, otherwise `[7, 8]` |
 | `vector_nullable` | 2 | INT32 | Null for `i < 2`, otherwise `[7, 8]` |
+| `vector_list` | 2 per vector | LIST of FINITE_VECTOR of INT32 | See below |
 
-`vector_nested` is a required struct with one required vector field named `vec`.
+`vector_nested` is an optional struct with one required vector field named `vec`.
+`vector_list` is a required three-level LIST with optional FINITE_VECTOR elements, each containing
+two required INT32 values. Its maximum repetition level is 2. The outer list may be empty and
+its vector elements may be null; present vectors always have length 2:
+
+| Row | `vector_list` |
+|-----|---------------|
+| 0 | `[]` |
+| 1 | `[null]` |
+| 2 | `[[1, 2]]` |
+| 3 | `[[3, 4], [5, 6]]` |
+| 4 | `[null, [7, 8]]` |
+| 5 | `[[9, 10], null, [11, 12]]` |
 
 These files were written with parquet-java using the `FINITE_VECTOR` implementation from
 https://github.com/apache/parquet-java/pull/3876.
