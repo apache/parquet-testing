@@ -22,8 +22,8 @@
 
 This directory holds raw PFOR pages, the page bytes an encoder writes for one INT32 or INT64 data
 page before any compression, together with the values each page decodes to. They are the byte-level
-reference for implementations of the PFOR encoding (`PFOR = 11`). A reader must decode every page to
-its `.values` file.
+reference for implementations of the PFOR encoding (`PFOR = 11`) and its per-vector delta mode. A
+reader must decode every page to its `.values` file.
 
 The files are not Parquet files: they have no file metadata and no page header, only the encoded
 values of one page.
@@ -60,19 +60,21 @@ the column's own width.
 | File | Contents |
 |---|---|
 | `<name>.values`, `<name>.i64.values` | The values the pages below decode to |
-| `<name>.plain.page`, `<name>.i64.plain.page` | Each vector framed at its minimum |
-| `<name>.raw.page`, `<name>.i64.raw.page` | The frame of reference is searched |
+| `<name>.plain.page`, `<name>.i64.plain.page` | Delta mode off; each vector framed at its minimum |
+| `<name>.raw.page`, `<name>.i64.raw.page` | Delta mode off; the frame of reference is searched |
+| `<name>.auto.page`, `<name>.i64.auto.page` | Delta mode on; the encoder chooses per vector |
+| `<name>.seq.page`, `<name>.i64.seq.page` | Delta mode forced on every vector, sequential layout |
 
 All pages use the default vector size of 1024.
 
 ## Writer choices
 
-The format leaves the frame of reference and the bit width to the writer, so only the `.plain` pages
-follow from the specification alone: the frame is the vector minimum and the width is the one the
-specification's cost model selects, the narrower on a tie. The `.raw` pages also record one
-encoder's frame search. Every reader must decode them. A writer that makes the same choices, as
-`regen.py` does, reproduces them byte for byte; a writer that chooses differently still writes valid
-pages that differ from these.
+The format leaves the frame of reference, the bit width and the delta choice to the writer, so only
+the `.plain` pages follow from the specification alone: the frame is the vector minimum and the
+width is the one the specification's cost model selects, the narrower on a tie. The other pages also
+record one encoder's frame search and, in `.auto`, its choice of which vectors to difference. Every
+reader must decode them. A writer that makes the same choices, as `regen.py` does, reproduces them
+byte for byte; a writer that chooses differently still writes valid pages that differ from these.
 
 ## Regenerating
 

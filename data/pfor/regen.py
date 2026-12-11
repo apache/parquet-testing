@@ -26,9 +26,9 @@
 # The output directory defaults to the directory of this script. README.md
 # describes the columns and the page families.
 #
-# The format leaves the frame of reference and the bit width to the writer. The
-# planner below reproduces the choices of the reference encoder, so the pages it
-# writes match the committed ones byte for byte.
+# The format leaves the frame of reference, the bit width and the delta choice
+# to the writer. The planner below reproduces the choices of the reference
+# encoder, so the pages it writes match the committed ones byte for byte.
 
 import os
 import struct
@@ -40,6 +40,7 @@ VECTOR_SIZE = 1 << LOG_VECTOR_SIZE
 POSITION_BITS = 16
 MAX_EXCEPTIONS = 1 << 15
 FRAME_SEARCH_BITS = 8
+DELTA_SAMPLE_TARGET = 128
 
 
 # Columns
@@ -193,17 +194,53 @@ def choose_frame_and_width(values, bits):
     return (cost, lo, width, exceptions)
 
 
-def plan_searched(values, bits):
-    """The frame and the width are searched together."""
-    _, frame, width, _ = choose_frame_and_width(values, bits)
-    return (frame, width)
+def deltas_of(values, bits):
+    """Backward differences; slot 0 is 0 because the start value carries values[0]."""
+    return [0] + [to_signed(values[i] - values[i - 1], bits) for i in range(1, len(values))]
+
+
+def zigzag(value, bits):
+    return ((value << 1) ^ (value >> (bits - 1))) & ((1 << bits) - 1)
+
+
+def estimate_delta_cost(values, bits):
+    """Cost the zigzagged widths of a strided sample of the differences."""
+    n = len(values)
+    stride = max(1, n // DELTA_SAMPLE_TARGET)
+    histogram = [0] * (bits + 1)
+    sampled = 0
+    for i in range(stride, n, stride):
+        d = to_signed(values[i] - values[i - 1], bits)
+        histogram[zigzag(d, bits).bit_length()] += 1
+        sampled += 1
+    if sampled == 0:
+        return 0
+    return best_width(histogram, sampled, bits)[0] * n // sampled
+
+
+def plan_vector(values, bits, delta_enabled, force_delta):
+    """Return (delta, frame, width): delta is False or the list of differences."""
+    cost, frame, width, _ = choose_frame_and_width(values, bits)
+    plain = (False, frame, width)
+    if not delta_enabled or (not force_delta and (len(values) < 2 or width == 0)):
+        return plain
+
+    overhead = bits
+    if not force_delta and estimate_delta_cost(values, bits) + overhead >= cost:
+        return plain
+
+    deltas = deltas_of(values, bits)
+    delta_cost, delta_frame, delta_width, _ = choose_frame_and_width(deltas, bits)
+    if force_delta or delta_cost + overhead < cost:
+        return (deltas, delta_frame, delta_width)
+    return plain
 
 
 def plan_at_minimum(values, bits):
     """The frame is the vector's minimum and only the width is searched."""
     lo = min(values)
     _, width, _ = best_width(width_histogram(values, lo, bits), len(values), bits)
-    return (lo, width)
+    return (False, lo, width)
 
 
 # Vector and page layout
@@ -236,11 +273,13 @@ def pack_sequential(offsets, width):
     return packed.to_bytes((len(offsets) * width + 7) // 8, "little")
 
 
-def vector_bytes(frame, width, packed, positions, patches, bits):
+def vector_bytes(frame, width, delta, start_value, packed, positions, patches, bits):
     nbytes = bits // 8
     out = bytearray(le(frame, nbytes))
-    out.append(width)
+    out.append(width | (0x80 if delta else 0))
     out += le(len(positions), 2)
+    if delta:
+        out += le(start_value, nbytes)
     out += packed
     for p in positions:
         out += le(p, 2)
@@ -250,10 +289,11 @@ def vector_bytes(frame, width, packed, positions, patches, bits):
 
 
 def encode_vector(values, bits, plan):
-    frame, width = plan
-    offsets, positions, patches = split_exceptions(values, frame, width, bits)
-    return vector_bytes(frame, width, pack_sequential(offsets, width), positions, patches,
-                        bits)
+    deltas, frame, width = plan
+    stream = deltas if deltas else values
+    offsets, positions, patches = split_exceptions(stream, frame, width, bits)
+    return vector_bytes(frame, width, bool(deltas), values[0],
+                        pack_sequential(offsets, width), positions, patches, bits)
 
 
 def encode_page(values, bits, packing_mode, encode_one):
@@ -287,7 +327,9 @@ def write_column(prefix, values, bits):
               encode_page(values, bits, 0, lambda v: encode_vector(v, bits, plan(v))))
 
     page("plain", lambda v: plan_at_minimum(v, bits))
-    page("raw", lambda v: plan_searched(v, bits))
+    page("raw", lambda v: plan_vector(v, bits, False, False))
+    page("auto", lambda v: plan_vector(v, bits, True, False))
+    page("seq", lambda v: plan_vector(v, bits, True, True))
 
 
 def main():
