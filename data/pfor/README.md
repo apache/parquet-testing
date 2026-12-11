@@ -22,8 +22,8 @@
 
 This directory holds raw PFOR pages, the page bytes an encoder writes for one INT32 or INT64 data
 page before any compression, together with the values each page decodes to. They are the byte-level
-reference for implementations of the PFOR encoding (`PFOR = 11`) and its per-vector delta mode. A
-reader must decode every page to its `.values` file.
+reference for implementations of the PFOR encoding (`PFOR = 11`), its per-vector delta mode, and the
+FastLanes layout for delta vectors. A reader must decode every page to its `.values` file.
 
 The files are not Parquet files: they have no file metadata and no page header, only the encoded
 values of one page.
@@ -64,17 +64,21 @@ the column's own width.
 | `<name>.raw.page`, `<name>.i64.raw.page` | Delta mode off; the frame of reference is searched |
 | `<name>.auto.page`, `<name>.i64.auto.page` | Delta mode on; the encoder chooses per vector |
 | `<name>.seq.page`, `<name>.i64.seq.page` | Delta mode forced on every vector, sequential layout |
+| `<name>.fl.page` | Delta mode forced, FastLanes layout (packing mode 1); INT32 only |
+| `<name>.flauto.page` | Delta mode on with the encoder choosing, FastLanes layout; INT32 only |
 
-All pages use the default vector size of 1024.
+All pages use the default vector size of 1024. In the FastLanes pages, only full 1024-value delta
+vectors use the FastLanes layout, so each page also holds a sequential tail vector.
 
 ## Writer choices
 
 The format leaves the frame of reference, the bit width and the delta choice to the writer, so only
 the `.plain` pages follow from the specification alone: the frame is the vector minimum and the
 width is the one the specification's cost model selects, the narrower on a tie. The other pages also
-record one encoder's frame search and, in `.auto`, its choice of which vectors to difference. Every
-reader must decode them. A writer that makes the same choices, as `regen.py` does, reproduces them
-byte for byte; a writer that chooses differently still writes valid pages that differ from these.
+record one encoder's frame search and, in `.auto` and `.flauto`, its choice of which vectors to
+difference. Every reader must decode them. A writer that makes the same choices, as `regen.py` does,
+reproduces them byte for byte; a writer that chooses differently still writes valid pages that
+differ from these.
 
 ## Regenerating
 

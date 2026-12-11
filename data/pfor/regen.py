@@ -218,14 +218,14 @@ def estimate_delta_cost(values, bits):
     return best_width(histogram, sampled, bits)[0] * n // sampled
 
 
-def plan_vector(values, bits, delta_enabled, force_delta):
+def plan_vector(values, bits, delta_enabled, force_delta, extra_delta_bits=0):
     """Return (delta, frame, width): delta is False or the list of differences."""
     cost, frame, width, _ = choose_frame_and_width(values, bits)
     plain = (False, frame, width)
     if not delta_enabled or (not force_delta and (len(values) < 2 or width == 0)):
         return plain
 
-    overhead = bits
+    overhead = bits + extra_delta_bits
     if not force_delta and estimate_delta_cost(values, bits) + overhead >= cost:
         return plain
 
@@ -310,6 +310,60 @@ def encode_page(values, bits, packing_mode, encode_one):
     return bytes(out)
 
 
+# FastLanes layout (packing mode 1) for full delta vectors of INT32
+
+FL_ORDER = [0, 4, 2, 6, 1, 5, 3, 7]
+LANES = 32
+LANE_BASE_BITS = (LANES - 1) * 32
+
+
+def lane_start(lane):
+    return (lane % 16) * 64 + FL_ORDER[lane // 16] * 8
+
+
+def lane_position(lane, k):
+    return FL_ORDER[k // 8] * 16 + (k % 8) * 128 + lane
+
+
+def transpose(deltas):
+    """Position lane_position(l, k) holds the difference at index lane_start(l) + k."""
+    grid = [0] * VECTOR_SIZE
+    for lane in range(LANES):
+        for k in range(LANES):
+            grid[lane_position(lane, k)] = deltas[lane_start(lane) + k]
+    return grid
+
+
+def pack_fastlanes(offsets, width):
+    """Pack position p as row p // 32 of container lane p % 32, in 32-bit words.
+
+    Word j of lane l holds bits 32j to 32j + 31 of the lane's 32 values packed
+    LSB-first, and is stored at word index 32j + l.
+    """
+    words = [0] * (LANES * width)
+    for lane in range(LANES):
+        stream = 0
+        for row in range(LANES):
+            stream |= offsets[row * LANES + lane] << (row * width)
+        for j in range(width):
+            words[j * LANES + lane] = (stream >> (32 * j)) & 0xFFFFFFFF
+    return struct.pack("<%dI" % len(words), *words)
+
+
+def encode_vector_fastlanes(values, force_delta):
+    if len(values) != VECTOR_SIZE:
+        return encode_vector(values, 32, plan_vector(values, 32, True, force_delta))
+    plan = plan_vector(values, 32, True, force_delta, LANE_BASE_BITS)
+    deltas, frame, width = plan
+    if not deltas:
+        return encode_vector(values, 32, plan)
+    offsets, positions, patches = split_exceptions(transpose(deltas), frame, width, 32)
+    # The lane bases sit between the start value and the container.
+    bases = struct.pack("<31i", *[values[lane_start(lane) - 1] for lane in range(1, LANES)])
+    return vector_bytes(frame, width, True, values[0],
+                        bases + pack_fastlanes(offsets, width), positions, patches, 32)
+
+
 # Output
 
 
@@ -340,6 +394,10 @@ def main():
         values = column_values(start_x, value_at)
         write_column(prefix, values, 32)
         write_column(prefix + ".i64", widen(values), 64)
+        for suffix, force_delta in (("fl", True), ("flauto", False)):
+            write("%s.%s.page" % (prefix, suffix),
+                  encode_page(values, 32, 1,
+                              lambda v: encode_vector_fastlanes(v, force_delta)))
 
 
 if __name__ == "__main__":
