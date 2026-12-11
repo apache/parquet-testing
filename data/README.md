@@ -72,6 +72,7 @@
 | empty_data_pages_v2.parquet | Same as `empty_data_pages_v1.parquet`, but with DataPageV2. See [empty_data_pages.md](empty_data_pages.md) for details. |
 | file_reference.parquet | One `FILE`-annotated group holding every form of reference the specification defines, one per row: inline bytes, a whole external object, a prefix, an offset range, inline bytes with a locator, a relative URI, each checksum algorithm, a null group, and a checksum with an unknown algorithm. See [file_reference.md](file_reference.md) for details. |
 | file_reference_shapes.parquet | `FILE`-annotated groups defining a subset of the children, children out of the specification's order, a `REQUIRED` group, and `FILE` groups as list elements and map values. See [file_reference_shapes.md](file_reference_shapes.md) for details. |
+| pfor/ | Raw PFOR pages for INT32 and INT64 columns and the values each decodes to, with the script that writes them. See [pfor/README.md](pfor/README.md) for details. |
 
 TODO: Document what each file is in the table above.
 
