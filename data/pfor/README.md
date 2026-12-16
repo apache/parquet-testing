@@ -31,7 +31,7 @@ values of one page.
 ## Columns
 
 Every column has 2348 values: two full vectors of 1024 and a 300-value tail. The values come from
-a `xorshift32` generator whose state starts at 2463534242 and advances once per value, unless noted:
+a `xorshift32` generator whose state starts at 2463534242 and advances only when `r()` is called:
 `s ^= s << 13; s ^= s >> 17; s ^= s << 5`, all in wrapping 32-bit unsigned arithmetic, with `r()`
 returning the new state. Each column starts its own generator, and all arithmetic wraps at 32 bits.
 
@@ -46,7 +46,7 @@ returning the new state. Each column starts its own generator, and all arithmeti
 | `constant_step` | `7 * i` |
 | `descending` | `100000 - 3 * i` |
 | `random_full` | `r()`, as a signed 32-bit integer |
-| `cluster_low_outliers` | `i` when `i % 97 == 0`; otherwise `1000000 + r() % 16` |
+| `cluster_low_outliers` | `i` when `i % 97 == 0`, without calling `r()`; otherwise `1000000 + r() % 16` |
 
 The INT64 form of a column multiplies each INT32 value by 1000003 and adds 2^40, in 64-bit
 arithmetic. Among the pages without the delta mode, only the `.raw` pages of `cluster_low_outliers`
