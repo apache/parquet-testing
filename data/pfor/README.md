@@ -67,8 +67,12 @@ the column's own width.
 | `<name>.fl.page` | Delta mode forced, FastLanes layout (packing mode 1); INT32 only |
 | `<name>.flauto.page` | Delta mode on with the encoder choosing, FastLanes layout; INT32 only |
 
-All pages use the default vector size of 1024. In the FastLanes pages, only full 1024-value delta
-vectors use the FastLanes layout, so each page also holds a sequential tail vector.
+All pages use the default vector size of 1024. FastLanes pages exist only for INT32, since
+packing mode 1 is defined only for INT32. In them, only full 1024-value delta vectors use the
+FastLanes layout; plain vectors and the 300-value tail stay sequential. Each `.fl` page holds two
+FastLanes vectors and a sequential tail vector. In the `.flauto` pages of `constant`, `random_full`
+and `cluster_low_outliers` the encoder differences no vector, so those three pages declare packing
+mode 1 but hold no FastLanes vector, which the specification allows.
 
 ## Writer choices
 
