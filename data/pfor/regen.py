@@ -147,9 +147,9 @@ def choose_frame_and_width(values, bits):
 
     shift = max(value_range.bit_length() - FRAME_SEARCH_BITS, 0)
     num_buckets = (value_range >> shift) + 1
-    offsets = [(v - lo) & mask for v in values]
+    residuals = [(v - lo) & mask for v in values]
     counts = [0] * num_buckets
-    for u in offsets:
+    for u in residuals:
         counts[u >> shift] += 1
 
     cost, width, exceptions = best_width(width_histogram(values, lo, bits), n, bits)
@@ -180,7 +180,7 @@ def choose_frame_and_width(values, bits):
 
     window_lo = window[0] << shift
     window_hi = window[1] << shift if window[1] < num_buckets else None
-    covered = [u for u in offsets
+    covered = [u for u in residuals
                if u >= window_lo and (window_hi is None or u < window_hi)]
     if not covered:
         return (cost, lo, width, exceptions)
@@ -251,26 +251,26 @@ def le(value, nbytes):
 
 
 def split_exceptions(stream, frame, width, bits):
-    """Return the offsets to pack (0 where patched), the positions and the values."""
+    """Return the residuals to pack (0 where patched), the positions and the values."""
     mask = (1 << bits) - 1
     limit = (1 << width) - 1
-    offsets, positions, patches = [], [], []
+    residuals, positions, patches = [], [], []
     for i, v in enumerate(stream):
-        offset = (v - frame) & mask
-        if offset > limit:
+        residual = (v - frame) & mask
+        if residual > limit:
             positions.append(i)
             patches.append(v)
-            offset = 0
-        offsets.append(offset)
-    return offsets, positions, patches
+            residual = 0
+        residuals.append(residual)
+    return residuals, positions, patches
 
 
-def pack_sequential(offsets, width):
+def pack_sequential(residuals, width):
     """LSB-first bit packing, one value after another."""
     packed = 0
-    for i, u in enumerate(offsets):
+    for i, u in enumerate(residuals):
         packed |= u << (i * width)
-    return packed.to_bytes((len(offsets) * width + 7) // 8, "little")
+    return packed.to_bytes((len(residuals) * width + 7) // 8, "little")
 
 
 def vector_bytes(frame, width, delta, start_value, packed, positions, patches, bits):
@@ -291,9 +291,9 @@ def vector_bytes(frame, width, delta, start_value, packed, positions, patches, b
 def encode_vector(values, bits, plan):
     deltas, frame, width = plan
     stream = deltas if deltas else values
-    offsets, positions, patches = split_exceptions(stream, frame, width, bits)
+    residuals, positions, patches = split_exceptions(stream, frame, width, bits)
     return vector_bytes(frame, width, bool(deltas), values[0],
-                        pack_sequential(offsets, width), positions, patches, bits)
+                        pack_sequential(residuals, width), positions, patches, bits)
 
 
 def encode_page(values, bits, packing_mode, encode_one):
@@ -334,7 +334,7 @@ def transpose(deltas):
     return grid
 
 
-def pack_fastlanes(offsets, width):
+def pack_fastlanes(residuals, width):
     """Pack position p as row p // 32 of container lane p % 32, in 32-bit words.
 
     Word j of lane l holds bits 32j to 32j + 31 of the lane's 32 values packed
@@ -344,7 +344,7 @@ def pack_fastlanes(offsets, width):
     for lane in range(LANES):
         stream = 0
         for row in range(LANES):
-            stream |= offsets[row * LANES + lane] << (row * width)
+            stream |= residuals[row * LANES + lane] << (row * width)
         for j in range(width):
             words[j * LANES + lane] = (stream >> (32 * j)) & 0xFFFFFFFF
     return struct.pack("<%dI" % len(words), *words)
@@ -357,11 +357,11 @@ def encode_vector_fastlanes(values, force_delta):
     deltas, frame, width = plan
     if not deltas:
         return encode_vector(values, 32, plan)
-    offsets, positions, patches = split_exceptions(transpose(deltas), frame, width, 32)
+    residuals, positions, patches = split_exceptions(transpose(deltas), frame, width, 32)
     # The lane bases sit between the start value and the container.
     bases = struct.pack("<31i", *[values[lane_start(lane) - 1] for lane in range(1, LANES)])
     return vector_bytes(frame, width, True, values[0],
-                        bases + pack_fastlanes(offsets, width), positions, patches, 32)
+                        bases + pack_fastlanes(residuals, width), positions, patches, 32)
 
 
 # Output
