@@ -314,7 +314,30 @@ def encode_page(values, bits, packing_mode, encode_one):
 
 FL_ORDER = [0, 4, 2, 6, 1, 5, 3, 7]
 LANES = 32
-LANE_BASE_BITS = (LANES - 1) * 32
+RUN_LENGTH = VECTOR_SIZE // LANES
+MASK32 = 0xFFFFFFFF
+
+
+def lane_base_coding(values):
+    """Frame, width and residuals of the 31 gaps between consecutive run bases.
+
+    The base of the run that starts at file index m * RUN_LENGTH is values[m * RUN_LENGTH - 1],
+    and the first run's base is the start value, values[0].
+    """
+    bases = [values[0] & MASK32] + [values[m * RUN_LENGTH - 1] & MASK32 for m in range(1, LANES)]
+    gaps = [(bases[m] - bases[m - 1]) & MASK32 for m in range(1, LANES)]
+    frame = min(g - (1 << 32) if g >> 31 else g for g in gaps)
+    residuals = [(g - frame) & MASK32 for g in gaps]
+    return frame & MASK32, max(residuals).bit_length(), residuals
+
+
+def lane_bases_bytes(frame, width, residuals):
+    """A 4-byte frame, a 1-byte width, then the residuals packed LSB-first at that width."""
+    stream = 0
+    for i, r in enumerate(residuals):
+        stream |= r << (i * width)
+    packed = stream.to_bytes((len(residuals) * width + 7) // 8, "little")
+    return struct.pack("<IB", frame, width) + packed
 
 
 def lane_start(lane):
@@ -353,13 +376,14 @@ def pack_fastlanes(residuals, width):
 def encode_vector_fastlanes(values, force_delta):
     if len(values) != VECTOR_SIZE:
         return encode_vector(values, 32, plan_vector(values, 32, True, force_delta))
-    plan = plan_vector(values, 32, True, force_delta, LANE_BASE_BITS)
+    frame_of_bases, base_width, base_residuals = lane_base_coding(values)
+    bases = lane_bases_bytes(frame_of_bases, base_width, base_residuals)
+    plan = plan_vector(values, 32, True, force_delta, len(bases) * 8)
     deltas, frame, width = plan
     if not deltas:
         return encode_vector(values, 32, plan)
     residuals, positions, patches = split_exceptions(transpose(deltas), frame, width, 32)
-    # The lane bases sit between the start value and the container.
-    bases = struct.pack("<31i", *[values[lane_start(lane) - 1] for lane in range(1, LANES)])
+    # The packed lane bases sit between the start value and the container.
     return vector_bytes(frame, width, True, values[0],
                         bases + pack_fastlanes(residuals, width), positions, patches, 32)
 
