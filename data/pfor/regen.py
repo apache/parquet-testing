@@ -27,8 +27,8 @@
 # describes the columns and the page families.
 #
 # The format leaves the frame of reference, the bit width and the delta choice
-# to the writer. The planner below reproduces the choices of the reference
-# encoder, so the pages it writes match the committed ones byte for byte.
+# to the writer. The planner below reproduces one encoder's frame search and
+# delta choices so the pages it writes match the committed files byte for byte.
 
 import os
 import struct
