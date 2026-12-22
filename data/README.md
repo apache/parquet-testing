@@ -60,6 +60,7 @@
 | page_v2_empty_compressed.parquet | An INT32 column with DataPageV2, all values are null, the zero-sized data is compressed using ZSTD. This is a valid non-zero bytes ZSTD stream that uncompresses into 0 bytes. |
 | int32_with_uuid_logical_type.parquet | A single required INT32 column `int32_uuid` (10 rows, values 0..9) annotated with the UUID logical type, which is only applicable to FIXED_LEN_BYTE_ARRAY(16). This is an unrecognized/incompatible logical-physical type combination; a reader should tolerate it by ignoring the annotation (reading the column as its physical INT32 type) and ignoring its statistics, rather than failing the whole file. |
 | datapage_v2_empty_datapage.snappy.parquet | A compressed FLOAT column with DataPageV2, a single row, value is null, the file uses Snappy compression, but there is no data for uncompression (see [related issue](https://github.com/apache/arrow-rs/issues/7388)). The zero bytes must not be attempted to be uncompressed, as this is an invalid Snappy stream. |
+| null_type.parquet | Two [all-null columns](#all-null-columns) with and without the UNKNOWN logical type. |
 | unknown-logical-type.parquet | A file containing a column annotated with a LogicalType whose identifier has been set to an abitrary high value to check the behaviour of an old reader reading a file written by a new writer containing an unsupported type (see [related issue](https://github.com/apache/arrow/issues/41764)). |
 | int96_from_spark.parquet | Single column of (deprecated) int96 values that originated as Apache Spark microsecond-resolution timestamps. Some values are outside the range typically representable by 64-bit nanosecond-resolution timestamps. See [int96_from_spark.md](int96_from_spark.md) for details. |
 | int96_timestamp_order.parquet | Single `required int96` column written with the `INT96_TIMESTAMP_ORDER` column order ([parquet-format #584](https://github.com/apache/parquet-format/pull/584)). Values are chosen so a byte-wise comparison disagrees with the chronological order, so the min/max statistics (and column index) are only correct for a reader that honors the new order. See [int96_timestamp_order.md](int96_timestamp_order.md) for details. |
@@ -767,4 +768,28 @@ Column annotations read back with pyarrow (both files: `null_count` = 1):
 ```
 json.parquet | physical: BYTE_ARRAY | logical: JSON | converted: JSON
 bson.parquet | physical: BYTE_ARRAY | logical: BSON | converted: BSON
+```
+
+## All-null columns
+
+`null_type.parquet` has three rows with `row_id` values 1, 2 and 3.
+The two all-null columns have identical data pages. Both are optional INT32,
+and only `unknown_col` has the [UNKNOWN](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unknown-always-null)
+logical type. The file omits `ARROW:schema` so readers can test the Parquet annotation directly.
+
+To reproduce the file with PyArrow 26.0.1, run the following in `data/`.
+
+```python
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+table = pa.table({
+    "row_id": pa.array([1, 2, 3], type=pa.int32()),
+    "unknown_col": pa.nulls(3),
+    "int32_col": pa.nulls(3, type=pa.int32()),
+})
+pq.write_table(
+    table, "null_type.parquet",
+    compression=None, use_dictionary=False, write_statistics=False, store_schema=False,
+)
 ```
