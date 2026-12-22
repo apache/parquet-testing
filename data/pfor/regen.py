@@ -41,6 +41,7 @@ POSITION_BITS = 16
 MAX_EXCEPTIONS = 1 << 15
 FRAME_SEARCH_BITS = 8
 DELTA_SAMPLE_TARGET = 128
+MASK32 = 0xFFFFFFFF
 
 
 # Columns
@@ -49,9 +50,9 @@ DELTA_SAMPLE_TARGET = 128
 def xorshift32():
     state = 2463534242
     while True:
-        state ^= (state << 13) & 0xFFFFFFFF
+        state ^= (state << 13) & MASK32
         state ^= state >> 17
-        state ^= (state << 5) & 0xFFFFFFFF
+        state ^= (state << 5) & MASK32
         yield state
 
 
@@ -315,29 +316,24 @@ def encode_page(values, bits, packing_mode, encode_one):
 FL_ORDER = [0, 4, 2, 6, 1, 5, 3, 7]
 LANES = 32
 RUN_LENGTH = VECTOR_SIZE // LANES
-MASK32 = 0xFFFFFFFF
 
 
 def lane_base_coding(values):
     """Frame, width and residuals of the 31 gaps between consecutive run bases.
 
-    The base of the run that starts at file index m * RUN_LENGTH is values[m * RUN_LENGTH - 1],
+    The base of the run that starts at vector index m * RUN_LENGTH is values[m * RUN_LENGTH - 1],
     and the first run's base is the start value, values[0].
     """
     bases = [values[0] & MASK32] + [values[m * RUN_LENGTH - 1] & MASK32 for m in range(1, LANES)]
     gaps = [(bases[m] - bases[m - 1]) & MASK32 for m in range(1, LANES)]
-    frame = min(g - (1 << 32) if g >> 31 else g for g in gaps)
+    frame = min(to_signed(g, 32) for g in gaps)
     residuals = [(g - frame) & MASK32 for g in gaps]
     return frame & MASK32, max(residuals).bit_length(), residuals
 
 
 def lane_bases_bytes(frame, width, residuals):
     """A 4-byte frame, a 1-byte width, then the residuals packed LSB-first at that width."""
-    stream = 0
-    for i, r in enumerate(residuals):
-        stream |= r << (i * width)
-    packed = stream.to_bytes((len(residuals) * width + 7) // 8, "little")
-    return struct.pack("<IB", frame, width) + packed
+    return struct.pack("<IB", frame, width) + pack_sequential(residuals, width)
 
 
 def lane_start(lane):
@@ -369,7 +365,7 @@ def pack_fastlanes(residuals, width):
         for row in range(LANES):
             stream |= residuals[row * LANES + lane] << (row * width)
         for j in range(width):
-            words[j * LANES + lane] = (stream >> (32 * j)) & 0xFFFFFFFF
+            words[j * LANES + lane] = (stream >> (32 * j)) & MASK32
     return struct.pack("<%dI" % len(words), *words)
 
 

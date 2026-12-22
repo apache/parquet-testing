@@ -73,8 +73,9 @@ FastLanes layout; plain vectors and the 300-value tail stay sequential. Each `.f
 FastLanes vectors and a sequential tail vector. In the `.flauto` pages of `constant`, `random_full`
 and `cluster_low_outliers` the encoder differences no vector, so those three pages declare packing
 mode 1 but hold no FastLanes vector, which the specification allows.
+
 A FastLanes vector stores its 31 lane bases bit-packed: a frame of reference, a bit width, and
-the gaps between consecutive run bases.
+the 31 frame-subtracted gaps (residuals of consecutive run-base differences).
 
 ## Writer choices
 
