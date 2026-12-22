@@ -22,6 +22,7 @@
 | File                                         | Description                                                                                                                                                      |
 |----------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | delta_byte_array.parquet                     | string columns with DELTA_BYTE_ARRAY encoding. See [delta_byte_array.md](delta_byte_array.md) for details.                                                       |
+| delta_byte_array_decimal.parquet | Two FIXED_LEN_BYTE_ARRAY columns with DECIMAL(19,0) and DECIMAL(38,10) values encoded with DELTA_BYTE_ARRAY. See [Delta-encoded decimals](#delta-encoded-decimals). |
 | delta_length_byte_array.parquet              | string columns with DELTA_LENGTH_BYTE_ARRAY encoding.                                                                                                            |
 | delta_binary_packed.parquet                  | INT32 and INT64 columns with DELTA_BINARY_PACKED encoding. See [delta_binary_packed.md](delta_binary_packed.md) for details.                                     |
 | delta_encoding_required_column.parquet       | required INT32 and STRING columns with delta encoding. See [delta_encoding_required_column.md](delta_encoding_required_column.md) for details.                   |
@@ -414,6 +415,46 @@ print(m2.row_group(0).column(0))
 #   data_page_offset: 32
 #   total_compressed_size: 76
 #   total_uncompressed_size: 76
+```
+
+## Delta-encoded decimals
+
+`delta_byte_array_decimal.parquet` has seven rows and two optional columns.
+`decimal19` is a DECIMAL(19,0) stored as FIXED_LEN_BYTE_ARRAY(9). Its values
+include integers just outside the signed 64-bit range. `decimal38` is a
+DECIMAL(38,10) stored as FIXED_LEN_BYTE_ARRAY(16). It includes both limits
+of that decimal type. Each column contains a null and a pair of equal
+values in successive rows. The second value in each pair has an empty
+suffix in the DELTA_BYTE_ARRAY data page.
+
+To reproduce the file with PyArrow 26.0.1, run the following in `data/`.
+
+```python
+from decimal import Decimal
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+values19 = [
+    -9223372036854775809, 0, 9223372036854775807, 9223372036854775808,
+    9223372036854775808, None, 9223372036854775809,
+]
+values38 = [
+    Decimal("-9999999999999999999999999999.9999999999"),
+    Decimal("-0.0000000001"), Decimal("0"), None,
+    Decimal("9999999999999999999999999999.9999999998"),
+    Decimal("9999999999999999999999999999.9999999999"),
+    Decimal("9999999999999999999999999999.9999999999"),
+]
+table = pa.table({
+    "decimal19": pa.array(values19, type=pa.decimal128(19, 0)),
+    "decimal38": pa.array(values38, type=pa.decimal128(38, 10)),
+})
+pq.write_table(
+    table, "delta_byte_array_decimal.parquet",
+    column_encoding="DELTA_BYTE_ARRAY", use_dictionary=False,
+    compression=None, store_schema=False,
+)
 ```
 
 ## Byte Stream Split
