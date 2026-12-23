@@ -45,6 +45,12 @@
 | rle-dict-snappy-checksum.parquet                 | compressed and dictionary-encoded INT32 and STRING columns in format v2 with a matching CRC |
 | plain-dict-uncompressed-checksum.parquet         | uncompressed and dictionary-encoded INT32 and STRING columns in format v1 with a matching CRC |
 | rle-dict-uncompressed-corrupt-checksum.parquet   | uncompressed and dictionary-encoded INT32 and STRING columns in format v2 with a mismatching CRC |
+| datapage_v2-uncompressed-checksum.parquet        | uncompressed INT32 columns (one optional) in v2 data pages with a matching CRC. See [Checksum Files](#checksum-files) |
+| datapage_v2-snappy-compressed-checksum.parquet   | compressed INT32 columns (one optional) in v2 data pages with a matching CRC |
+| datapage_v2-corrupt-checksum.parquet             | uncompressed INT32 columns (one optional) in v2 data pages with a mismatching CRC |
+| datapage_v2-snappy-compressed-corrupt-checksum.parquet | compressed INT32 columns (one optional) in v2 data pages with a mismatching CRC |
+| datapage_v1-snappy-compressed-corrupt-checksum.parquet | compressed INT32 columns in v1 data pages with a mismatching CRC |
+| rle-dict-snappy-corrupt-checksum.parquet         | compressed and dictionary-encoded INT64 and BINARY columns in v1 data pages with a mismatching CRC on the dictionary page |
 | large_string_map.brotli.parquet       | MAP(STRING, INT32) with a string column chunk of more than 2GB. See [note](#large-string-map) below |
 | float16_nonzeros_and_nans.parquet | Float16 (logical type) column with NaNs and nonzero finite min/max values |
 | float16_zeros_and_nans.parquet    | Float16 (logical type) column with NaNs and zeros as min/max values. . See [note](#float16-files) below |
@@ -217,8 +223,8 @@ The detailed structure for these files is as follows:
 The schema for the `*-dict-*-checksum.parquet` test files is:
 * `data/rle-dict-snappy-checksum.parquet`:
   ```
-  [ Column "long_field" [ Dict Page [correct crc] | Compressed PLAIN Contents ][ Page 0 [correct crc] | Compressed RLE_DICTIONARY Contents ]]
-  [ Column "binary_field" [ Dict Page [correct crc] | Compressed PLAIN Contents ][ Page 0 [correct crc] | Compressed RLE_DICTIONARY Contents ]]
+  [ Column "long_field" [ Dict Page [correct crc] | Compressed PLAIN Contents ][ Page 0 [no crc] | Compressed RLE_DICTIONARY Contents ]]
+  [ Column "binary_field" [ Dict Page [correct crc] | Compressed PLAIN Contents ][ Page 0 [no crc] | Compressed RLE_DICTIONARY Contents ]]
   ```
 
 * `data/plain-dict-uncompressed-checksum.parquet`:
@@ -229,8 +235,53 @@ The schema for the `*-dict-*-checksum.parquet` test files is:
 
 * `data/rle-dict-uncompressed-corrupt-checksum.parquet`:
   ```
-  [ Column "long_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [correct crc] | Uncompressed RLE_DICTIONARY Contents ]]
-  [ Column "binary_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [correct crc] | Uncompressed RLE_DICTIONARY Contents ]]
+  [ Column "long_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [no crc] | Uncompressed RLE_DICTIONARY Contents ]]
+  [ Column "binary_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [no crc] | Uncompressed RLE_DICTIONARY Contents ]]
+  ```
+
+Note: in `rle-dict-snappy-checksum.parquet` and `rle-dict-uncompressed-corrupt-checksum.parquet`
+the data pages are v2 data pages and carry no CRC. Only the dictionary pages have one.
+
+The following files were written by pyarrow 27.0.0 with `write_page_checksum=True` using
+[generate_checksum_files.py](generate_checksum_files.py). In each corrupt file, one byte of the
+listed pages' values was changed after writing; the page headers, including the stored CRC, are
+as written. The compressed pages still decompress, so a reader that does not verify CRCs reads
+different values without an error. In v2 data pages the CRC covers the uncompressed
+repetition and definition levels followed by the (compressed) values, and the changed byte is
+in the values.
+
+The schema for the `datapage_v2-*-checksum.parquet` files is:
+```
+message schema {
+    required int32 a;
+    optional int32 b;
+}
+```
+Column `b` is null in every 7th row, so its v2 pages carry definition levels.
+
+* `data/datapage_v2-uncompressed-checksum.parquet` and `data/datapage_v2-snappy-compressed-checksum.parquet`:
+  ```
+  [ Column "a" [ Page 0 [correct crc] | Contents ][ Page 1 [correct crc] | Contents ]]
+  [ Column "b" [ Page 0 [correct crc] | Contents ][ Page 1 [correct crc] | Contents ]]
+  ```
+
+* `data/datapage_v2-corrupt-checksum.parquet` (uncompressed) and `data/datapage_v2-snappy-compressed-corrupt-checksum.parquet`:
+  ```
+  [ Column "a" [ Page 0 [bad crc] | Contents ][ Page 1 [correct crc] | Contents ]]
+  [ Column "b" [ Page 0 [correct crc] | Contents ][ Page 1 [bad crc] | Contents ]]
+  ```
+
+* `data/datapage_v1-snappy-compressed-corrupt-checksum.parquet` has the schema of the
+  `datapage_v1-*-checksum.parquet` files (`a` and `b` both required):
+  ```
+  [ Column "a" [ Page 0 [bad crc] | Snappy Contents ][ Page 1 [correct crc] | Snappy Contents ]]
+  [ Column "b" [ Page 0 [correct crc] | Snappy Contents ][ Page 1 [bad crc] | Snappy Contents ]]
+  ```
+
+* `data/rle-dict-snappy-corrupt-checksum.parquet` (`required int64 long_field; required binary binary_field;`, 1000 rows):
+  ```
+  [ Column "long_field" [ Dict Page [bad crc] | Snappy PLAIN Contents ][ Page 0 [correct crc] | Snappy RLE_DICTIONARY Contents ]]
+  [ Column "binary_field" [ Dict Page [bad crc] | Snappy PLAIN Contents ][ Page 0 [correct crc] | Snappy RLE_DICTIONARY Contents ]]
   ```
 
 ## Bloom Filter Files
