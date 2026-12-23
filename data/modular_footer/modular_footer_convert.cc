@@ -998,8 +998,6 @@ std::string Convert(const std::string& input) {
     stream(1, dictionary_offsets);
     stream(2, dictionary_lengths);
     stream(3, dictionary_codecs);
-    // Not part of apache/parquet-format#623: the size of each dictionary page before
-    // compression.
     if (dictionary_offsets.length) stream(4, dictionary_uncompressed_lengths);
     w.End();
     w.Begin(5);  // row_group_metadata

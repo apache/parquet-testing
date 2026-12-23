@@ -32,8 +32,8 @@ know the extension skips it and reads the Thrift footer. A reader that knows
 it can read the same metadata from the modular footer and compare the two.
 
 The proposal is under review, and this way of storing it in a `PAR1` file is
-not part of it. The files follow `ModularFooter.thrift` as of commit `0dc2358`
-of the pull request, with the differences listed below, and will need to be
+not part of it. The files follow `ModularFooter.thrift` as of commit `4b1ef8a`
+of the pull request, with the one difference listed below, and will need to be
 regenerated when it changes.
 
 ## Files
@@ -94,9 +94,11 @@ it:
 * Chunks are numbered column by column: with `G` row groups, the chunk of
   column `c` in row group `g` is chunk `c * G + g`. Each row group has one
   chunk per column, and `row_group_metadata` is present.
-* Each stream is a sequence of uncompressed `DATA_PAGE_V2` pages with PLAIN
-  values and a CRC. A nullable stream has RLE definition levels, also when it
-  has no nulls. A stream without values is an empty byte range.
+* Each stream is a sequence of uncompressed `DATA_PAGE_V2` pages with a CRC.
+  PLAIN is the only encoding of the values: no stream has a dictionary page
+  or delta-encoded pages, so the files do not test a reader's support for
+  those. A nullable stream has RLE definition levels, also when it has no
+  nulls. A stream without values is an empty byte range.
 * Statistics over column chunks (`COLUMN_CHUNK`) come from the chunk
   statistics of the Thrift footer: `null_count`, `distinct_count`,
   `min_value`, `max_value` and the two exactness flags. The deprecated `min`
@@ -106,21 +108,17 @@ it:
   (`PAGE`). `min_is_exact` and `max_is_exact` are null for every page, because
   a column index does not say whether its bounds are exact. `num_values` comes
   from the page headers.
-* `is_fully_dictionary_encoded`, and the place and size of each dictionary
-  page, come from the page headers, not from the Thrift footer.
+* `is_fully_dictionary_encoded`, and the place and the stored and uncompressed
+  sizes of each dictionary page, come from the page headers, not from the
+  Thrift footer.
 * `key_value_metadata_keys` and `key_value_metadata_values` hold the
   key/value metadata of the Thrift footer.
 
-Differences from `ModularFooter.thrift` at the commit above:
-
-* `DictionaryMetadata` has one more stream, in field 4: INT64, one value per
-  dictionary, the size of the dictionary page before compression, including
-  its header. With it, a reader can compute a chunk's `total_uncompressed_size`
-  as the Thrift footer has it.
-* The schema elements in `FileInfo.schema` are those of the Thrift footer
-  without the deprecated `converted_type`, `scale` and `precision`. The
-  converter gives an element that has a converted type and no logical type the
-  equivalent logical type; no file here needed that.
+One difference from `ModularFooter.thrift` at the commit above: the schema
+elements in `FileInfo.schema` are those of the Thrift footer without the
+deprecated `converted_type`, `scale` and `precision`. Their `logicalType` is
+kept. The converter gives an element that has a converted type and no logical
+type the equivalent logical type; no file here needed that.
 
 The modular footer has no place for some fields of the Thrift footer, such as
 `encodings`, `encoding_stats`, bloom filter locations, size statistics and
