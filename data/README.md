@@ -74,6 +74,7 @@
 | file_reference_shapes.parquet | `FILE`-annotated groups defining a subset of the children, children out of the specification's order, a `REQUIRED` group, and `FILE` groups as list elements and map values. See [file_reference_shapes.md](file_reference_shapes.md) for details. |
 | finite_vector_v1.parquet | FINITE_VECTOR columns with V1 data pages using PLAIN and dictionary encodings, including vectors split across data pages. See [finite_vector.md](finite_vector.md). |
 | finite_vector_v2.parquet | Same columns and rows as `finite_vector_v1.parquet`, with V2 data pages and mixed PLAIN/dictionary/DELTA_BINARY_PACKED/DELTA_BYTE_ARRAY/RLE encodings. See [finite_vector.md](finite_vector.md). |
+| modular_footer/*.parquet | Files with a modular footer, stored as an extension of the Thrift footer. See [modular_footer/README.md](modular_footer/README.md). |
 
 TODO: Document what each file is in the table above.
 
