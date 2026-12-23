@@ -35,6 +35,7 @@
 | rle_boolean_encoding.parquet            | option boolean columns with RLE encoding                                                                                                                         |
 | fixed_length_byte_array.parquet                | optional FIXED_LENGTH_BYTE_ARRAY column with page index. See [fixed_length_byte_array.md](fixed_length_byte_array.md) for details.                        |
 | int32_with_null_pages.parquet                  | optional INT32 column with random null pages. See [int32_with_null_pages.md](int32_with_null_pages.md) for details.                        |
+| dictionary_plain_dictionary.parquet | [An all-null PLAIN page between two dictionary-encoded pages](#dictionary-encoding-after-an-all-null-page) in one INT32 column chunk. |
 | datapage_v1-uncompressed-checksum.parquet      | uncompressed INT32 columns in v1 data pages with a matching CRC        |
 | datapage_v1-snappy-compressed-checksum.parquet | compressed INT32 columns in v1 data pages with a matching CRC          |
 | datapage_v1-corrupt-checksum.parquet           | uncompressed INT32 columns in v1 data pages with a mismatching CRC     |
@@ -232,6 +233,76 @@ The schema for the `*-dict-*-checksum.parquet` test files is:
   [ Column "long_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [correct crc] | Uncompressed RLE_DICTIONARY Contents ]]
   [ Column "binary_field" [ Dict Page [bad crc] | Uncompressed PLAIN Contents ][ Page 0 [correct crc] | Uncompressed RLE_DICTIONARY Contents ]]
   ```
+
+## Dictionary encoding after an all-null page
+
+`dictionary_plain_dictionary.parquet` has one optional INT32 column named
+`value`. One dictionary page stores 10 and 20. Three uncompressed V1 data
+pages in the same column chunk encode two rows each.
+
+| Encoding | Values |
+| --- | --- |
+| RLE_DICTIONARY | 10, 10 |
+| PLAIN | null, null |
+| RLE_DICTIONARY | 20, 20 |
+
+The middle page contains only definition levels. A reader must use the
+original dictionary again to decode the last two rows.
+
+To regenerate the file, save this as `Interleaved.java` and run
+`java -cp 'lib/*' Interleaved.java` in an empty output directory with
+JDK 17 and the parquet-hadoop 1.18.2 and Hadoop 3.3.6 dependencies in `lib/`.
+
+```java
+import static org.apache.parquet.column.Encoding.*;
+import java.nio.file.Path;
+import java.util.Map;
+import org.apache.parquet.bytes.BytesInput;
+import org.apache.parquet.column.Encoding;
+import org.apache.parquet.column.ParquetProperties;
+import org.apache.parquet.column.page.DictionaryPage;
+import org.apache.parquet.column.statistics.Statistics;
+import org.apache.parquet.hadoop.ParquetFileWriter;
+import org.apache.parquet.hadoop.metadata.CompressionCodecName;
+import org.apache.parquet.io.LocalOutputFile;
+import org.apache.parquet.schema.MessageTypeParser;
+
+class Interleaved {
+  public static void main(String[] args) throws Exception {
+    var schema = MessageTypeParser.parseMessageType("message m { optional int32 value; }");
+    var col = schema.getColumns().get(0);
+    var file = new LocalOutputFile(Path.of("dictionary_plain_dictionary.parquet"));
+    try (var out = new ParquetFileWriter(file, schema, ParquetFileWriter.Mode.CREATE,
+        1024, 0, null, ParquetProperties.builder().build())) {
+      out.start();
+      out.startBlock(6);
+      out.startColumn(col, 6, CompressionCodecName.UNCOMPRESSED);
+      var dict = BytesInput.from(new byte[] {10, 0, 0, 0, 20, 0, 0, 0});
+      out.writeDictionaryPage(new DictionaryPage(dict, 2, PLAIN));
+      for (int id : new int[] {0, -1, 1}) {
+        var stats = Statistics.createStats(col.getPrimitiveType());
+        // V1 definition levels: 2-byte run, two copies of level 0 or 1.
+        // Non-null pages add a 1-bit index width and two copies of the index.
+        byte[] page;
+        Encoding encoding;
+        if (id == -1) {
+          stats.incrementNumNulls(2);
+          page = new byte[] {2, 0, 0, 0, 4, 0};
+          encoding = PLAIN;
+        } else {
+          stats.updateStats(id == 0 ? 10 : 20);
+          page = new byte[] {2, 0, 0, 0, 4, 1, 1, 4, (byte) id};
+          encoding = RLE_DICTIONARY;
+        }
+        out.writeDataPage(2, page.length, BytesInput.from(page), stats, 2, RLE, RLE, encoding);
+      }
+      out.endColumn();
+      out.endBlock();
+      out.end(Map.of());
+    }
+  }
+}
+```
 
 ## Bloom Filter Files
 
