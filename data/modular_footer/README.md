@@ -49,8 +49,10 @@ chunks, so the modular footer has statistics over column chunks.
 
 ## Layout
 
-Everything the modular footer needs is at the end of the file, inside the
-Thrift footer:
+The `ModularFooter` struct is the last part of the extension except for a
+locator, which a reader finds from the end of the file. In these files the
+metadata streams are in the extension too, so everything the modular footer
+needs is at the end of the file:
 
 ```
 "PAR1"
@@ -60,30 +62,32 @@ FileMetaData, Thrift compact, without its STOP       <- start of the footer
 ULEB128(payload length)
     metadata streams                                 payload
     ModularFooter, Thrift compact                    payload
-    locator, 44 bytes                                payload
+    locator, 28 bytes                                payload
 00                                                   STOP of FileMetaData
 footer length, 4 bytes                               counts from the start of the footer
 "PAR1"
 ```
 
-The locator ends the extension, so that a reader finds it from the end of the
-file. Integers are little-endian, and CRC-32 is the checksum used for pages.
+Integers are little-endian, and CRC-32 is the checksum used for pages.
 
-| Bytes | Content |
+| Locator bytes | Content |
 |---|---|
-| 0–7 | File offset of the first byte of the metadata streams |
-| 8–11 | Size of the metadata streams |
-| 12–15 | Size of the `ModularFooter` struct |
-| 16–19 | CRC-32 of the `ModularFooter` struct |
-| 20–23 | Payload length: streams, `ModularFooter` and locator |
-| 24–27 | CRC-32 of bytes 0–23 |
-| 28–43 | `31 7d df b0 75 c3 4a de 84 04 d9 5b da 0a cd 8d`, which identifies the extension |
+| 0–3 | Size of the `ModularFooter` struct, which ends where the locator starts |
+| 4–7 | CRC-32 of the `ModularFooter` struct |
+| 8–11 | CRC-32 of bytes 0–7 |
+| 12–27 | `e8 86 64 cf 0d d2 47 2f a9 37 d8 83 dc 8e 44 c6`, which identifies the extension |
 
-The last 53 bytes of a file (locator, STOP, footer length and magic) give the
-payload length, so a reader can fetch the extension alone, without the rest of
-the Thrift footer. The offsets in each `StreamLocation` count from the start
-of the file, as the specification says, and all streams, including the
-page-level ones, lie inside the extension.
+The last 37 bytes of a file (locator, STOP, footer length and magic) give the
+place and size of the `ModularFooter` struct, so a reader can fetch it without
+the rest of the Thrift footer.
+
+The locator says nothing about the streams. A reader finds each one by its
+`StreamLocation`, whose offset counts from the start of the file, as the
+specification says. The only rule of this layout is that the `ModularFooter`
+struct is in the extension; a stream could be anywhere in the file. In these
+files every stream, the page-level ones included, is in the extension, and
+together they fill the bytes between the payload length and the
+`ModularFooter` struct.
 
 ## What the modular footer holds
 

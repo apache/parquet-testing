@@ -689,8 +689,12 @@ StatisticsSet AppendStatistics(std::string* out, int range_kind,
 // ---- Conversion ----
 
 // The 16 bytes that end the extension and identify it.
-constexpr unsigned char kMagic[16] = {0x31, 0x7d, 0xdf, 0xb0, 0x75, 0xc3, 0x4a, 0xde,
-                                      0x84, 0x04, 0xd9, 0x5b, 0xda, 0x0a, 0xcd, 0x8d};
+constexpr unsigned char kMagic[16] = {0xe8, 0x86, 0x64, 0xcf, 0x0d, 0xd2, 0x47, 0x2f,
+                                      0xa9, 0x37, 0xd8, 0x83, 0xdc, 0x8e, 0x44, 0xc6};
+
+// The locator ends the extension: the size and CRC-32 of the ModularFooter
+// struct in front of it, a CRC-32 of those eight bytes, and kMagic.
+constexpr size_t kLocatorSize = 28;
 
 std::string Convert(const std::string& input) {
   const std::string_view file(input);
@@ -1039,8 +1043,12 @@ std::string Convert(const std::string& input) {
   };
 
   // The extension is the last field of FileMetaData: it replaces the struct's
-  // STOP byte. Stream offsets count from the start of the file, so the size of
-  // the extension's length prefix has to be known before the directory.
+  // STOP byte. It holds the streams, the directory and the locator. A reader
+  // finds the directory from the locator and each stream from its
+  // StreamLocation, so the streams could be anywhere in the file; here they
+  // are in the extension, in front of the directory. Stream offsets count from
+  // the start of the file, so the size of the extension's length prefix has to
+  // be known before the directory.
   const size_t stop = static_cast<size_t>(footer_offset) + footer_length - 1;
   std::string directory;
   size_t payload = 0;
@@ -1050,17 +1058,16 @@ std::string Convert(const std::string& input) {
     Check(length_bytes <= 5, "The extension is too large");
     base = static_cast<int64_t>(stop) + 4 + length_bytes;
     directory = directory_at(base);
-    payload = streams.size() + directory.size() + 44;
+    payload = streams.size() + directory.size() + kLocatorSize;
     if (VarintSize(payload) == length_bytes) break;
   }
   const size_t new_footer_length = footer_length - 1 + 4 + length_bytes + payload + 1;
   Check(new_footer_length <= INT32_MAX, "The footer is too large");
 
-  std::string locator = LE(static_cast<uint64_t>(base), 8) + LE(streams.size(), 4) +
-                        LE(directory.size(), 4) + LE(Crc32(directory), 4) +
-                        LE(payload, 4);
+  std::string locator = LE(directory.size(), 4) + LE(Crc32(directory), 4);
   locator += LE(Crc32(locator), 4);
   locator.append(std::begin(kMagic), std::end(kMagic));
+  Check(locator.size() == kLocatorSize, "Locator size");
 
   std::string output(file.substr(0, stop));
   output += std::string_view("\x08\xff\xff\x01", 4);
